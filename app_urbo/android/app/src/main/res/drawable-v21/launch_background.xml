@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fondo de la pantalla de arranque nativa (antes de que Flutter dibuje). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/urbo_negro" />
+</layer-list>

@@ -1,0 +1,138 @@
+rules_version = '2';
+
+// Reglas de seguridad de URBO.
+//
+// Estructura:
+//   usuarios/{uid}                        perfil (rol: "vecino" | "administrador")
+//   usuarios/{uid}/notificaciones/{id}    avisos dentro de la app
+//   reportes/{id}                         reportes ciudadanos
+//   avatares/{uid}                        foto de perfil de cada usuario
+//
+// Los administradores se crean a mano (ver README): la consola de Firebase
+// no está sujeta a estas reglas.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- Apoyo
+
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function esDueno(uid) {
+      return autenticado() && request.auth.uid == uid;
+    }
+
+    function esAdmin() {
+      let ruta = /databases/$(database)/documents/usuarios/$(request.auth.uid);
+      return autenticado() && exists(ruta) && get(ruta).data.rol == 'administrador';
+    }
+
+    // Texto con longitud entre min y max. Los máximos tienen margen sobre los
+    // de la app porque los emojis pueden contar como más de un carácter.
+    function esTexto(valor, min, max) {
+      return valor is string && valor.size() >= min && valor.size() <= max;
+    }
+
+    function soloCambia(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+
+    // -------------------------------------------------------------- Usuarios
+
+    match /usuarios/{uid} {
+      allow read: if esDueno(uid) || esAdmin();
+
+      // Registro desde la app: siempre con rol "vecino".
+      allow create: if esDueno(uid)
+        && request.resource.data.keys().hasOnly([
+             'nombre', 'apellidos', 'correo', 'rol', 'notificacionesActivas',
+             'reportesEmitidos', 'fcmTokens', 'fechaRegistro'])
+        && request.resource.data.rol == 'vecino'
+        && request.resource.data.reportesEmitidos == 0
+        && esTexto(request.resource.data.nombre, 1, 80)
+        && esTexto(request.resource.data.apellidos, 1, 80)
+        && request.resource.data.correo == request.auth.token.email.lower();
+
+      // El vecino puede editar su nombre, sus preferencias y sumar 1 a su
+      // contador al crear un reporte. Nunca su rol ni su correo.
+      allow update: if esAdmin() || (
+        esDueno(uid)
+        && soloCambia(['nombre', 'apellidos', 'notificacionesActivas', 'fcmTokens', 'reportesEmitidos'])
+        && esTexto(request.resource.data.nombre, 1, 80)
+        && esTexto(request.resource.data.apellidos, 1, 80)
+        && request.resource.data.reportesEmitidos in [
+             resource.data.reportesEmitidos, resource.data.reportesEmitidos + 1]
+      );
+
+      allow delete: if esAdmin();
+
+      // -------------------------------------------------- Notificaciones
+
+      match /notificaciones/{notificacionId} {
+        allow read: if esDueno(uid) || esAdmin();
+
+        // La app solo crea "Reporte enviado"; los cambios de estado los crea el panel.
+        allow create: if esAdmin() || (
+          esDueno(uid)
+          && request.resource.data.tipo == 'enviado'
+          && request.resource.data.leida == false
+        );
+
+        // El vecino solo puede marcarlas como leídas.
+        allow update: if esDueno(uid) && soloCambia(['leida']);
+        allow delete: if esDueno(uid) || esAdmin();
+      }
+    }
+
+    // -------------------------------------------------------------- Reportes
+
+    match /reportes/{reporteId} {
+      // Todos los vecinos ven los reportes de la colonia.
+      allow read: if autenticado();
+
+      allow create: if autenticado()
+        && request.resource.data.keys().hasOnly([
+             'titulo', 'categoria', 'categoriaPersonalizada', 'direccion', 'calle', 'numero', 'colonia',
+             'codigoPostal', 'municipio', 'descripcion', 'ubicacion',
+             'estado', 'autorId', 'autorNombre', 'fechaCreacion', 'fechaEnProceso', 'fechaResuelto'])
+        && request.resource.data.autorId == request.auth.uid
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.categoria in ['baches', 'postes_sin_luz', 'falta_de_agua', 'otra']
+        && esTexto(request.resource.data.titulo, 1, 120)
+        && esTexto(request.resource.data.direccion, 1, 400)
+        // Campos de la dirección por partes, descripción y punto del mapa.
+        && esTexto(request.resource.data.get('calle', 'x'), 1, 160)
+        && esTexto(request.resource.data.get('numero', ''), 0, 20)
+        && esTexto(request.resource.data.get('codigoPostal', ''), 0, 5)
+        && esTexto(request.resource.data.get('municipio', 'x'), 1, 120)
+        && esTexto(request.resource.data.get('descripcion', ''), 0, 1000)
+        && (request.resource.data.get('ubicacion', null) == null
+            || request.resource.data.ubicacion is latlng)
+        && (request.resource.data.categoriaPersonalizada == null
+            || esTexto(request.resource.data.categoriaPersonalizada, 1, 60))
+        && request.resource.data.fechaCreacion == request.time;
+
+      // Solo el comité cambia el estado.
+      allow update: if esAdmin();
+
+      // El autor puede eliminar su propio reporte; el comité, cualquiera.
+      allow delete: if esAdmin() || (autenticado() && resource.data.autorId == request.auth.uid);
+    }
+
+    // ------------------------------------------------------- Fotos de perfil
+
+    match /avatares/{uid} {
+      // La foto solo la ven su dueño y el comité.
+      allow read: if esDueno(uid) || esAdmin();
+
+      // Imagen de máximo 400 KB (la app la reduce a ~30 KB).
+      allow create, update: if esDueno(uid)
+        && request.resource.data.keys().hasOnly(['foto', 'actualizado'])
+        && request.resource.data.foto is bytes
+        && request.resource.data.foto.size() <= 400 * 1024;
+
+      allow delete: if esDueno(uid) || esAdmin();
+    }
+  }
+}

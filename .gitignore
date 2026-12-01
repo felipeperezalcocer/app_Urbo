@@ -1,0 +1,14 @@
+# Solo se sube el código: la app y el panel web (app_urbo/) y la configuración
+# de Firebase (firebase/). Documentos Word, capturas, APK, cartel y pruebas se quedan fuera.
+/*
+!/.gitignore
+!/app_urbo/
+!/firebase/
+
+# Archivos generados o locales
+*.log
+/app_urbo/test/failures/
+/app_urbo/android/build/
+/firebase/public/
+/firebase/.firebase/
+/firebase/functions/node_modules/

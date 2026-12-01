@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1042118879286",
+    "project_id": "app-urbo",
+    "storage_bucket": "app-urbo.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1042118879286:android:1acd1c5c99f05362aad097",
+        "android_client_info": {
+          "package_name": "com.comunit.urbo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAXii18cd52r8wHA6aTPvj6n4iEueAPvSk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
